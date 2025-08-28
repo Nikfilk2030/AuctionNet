@@ -21,7 +21,7 @@ class CoolPidV2BiddingStrategy(BaseBiddingStrategy):
     Error: e(t) = target_spent(t) - actual_spent(t)
     """
 
-    def __init__(self, budget=100, name="CoolPID-v4.0-FINAL", cpa=2, category=0,
+    def __init__(self, budget=100, name="CoolPID-Controller", cpa=2, category=0,
                  exp_tempral_ratio=np.ones(48), k_p=0.5, k_i=0.05, k_d=0.2):
         super().__init__()
         self.budget = budget

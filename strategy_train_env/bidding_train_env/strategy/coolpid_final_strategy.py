@@ -1,5 +1,5 @@
 import numpy as np
-from simul_bidding_env.strategy.base_bidding_strategy import BaseBiddingStrategy
+from bidding_train_env.strategy.base_bidding_strategy import BaseBiddingStrategy
 
 
 class CoolPidV2BiddingStrategy(BaseBiddingStrategy):
@@ -21,8 +21,8 @@ class CoolPidV2BiddingStrategy(BaseBiddingStrategy):
     Error: e(t) = target_spent(t) - actual_spent(t)
     """
 
-    def __init__(self, budget=100, name="CoolPID-v2.0", cpa=2, category=0,
-                 exp_tempral_ratio=np.ones(48), k_p=0.3, k_i=0.02, k_d=0.1):
+    def __init__(self, budget=100, name="CoolPID-Controller", cpa=2, category=0,
+                 exp_tempral_ratio=np.ones(48), k_p=0.5, k_i=0.05, k_d=0.2):
         super().__init__()
         self.budget = budget
         self.remaining_budget = budget
@@ -43,11 +43,11 @@ class CoolPidV2BiddingStrategy(BaseBiddingStrategy):
         self.spent_history = []
         self.last_remaining_budget = budget
 
-        # Conservative bidding parameters
-        self.base_alpha = 2.0   # Much more conservative base
+        # Aggressive bidding parameters to match ML strategies
+        self.base_alpha = 15.0  # Much more aggressive base
         self.alpha = self.base_alpha
-        self.min_alpha = 0.1    # Very conservative minimum
-        self.max_alpha = 15.0   # Reduced maximum for safety
+        self.min_alpha = 5.0    # Higher minimum to ensure meaningful bidding
+        self.max_alpha = 50.0   # Higher maximum for competitiveness
 
     def reset(self):
         """Reset strategy state for new episode"""
@@ -92,16 +92,16 @@ class CoolPidV2BiddingStrategy(BaseBiddingStrategy):
         # Combined PID signal
         pid_signal = p_component + i_component + d_component
 
-        # Very conservative adjustments for real data
-        if pid_signal > 0.02:  # Small threshold for underspending
-            multiplier = 1.0 + min(pid_signal * 1.5, 0.1)  # Max 10% increase
-        elif pid_signal < -0.02:  # Small threshold for overspending
-            multiplier = 1.0 - min(-pid_signal * 1.5, 0.15)  # Max 15% decrease
+        # Balanced adjustments for competitive performance
+        if pid_signal > 0.03:  # Threshold for underspending
+            multiplier = 1.0 + min(pid_signal * 2.0, 0.15)  # Max 15% increase
+        elif pid_signal < -0.03:  # Threshold for overspending
+            multiplier = 1.0 - min(-pid_signal * 2.0, 0.2)  # Max 20% decrease
         else:
-            multiplier = 1.0  # Minimal adjustment for small errors
+            multiplier = 1.0  # Small adjustment for small errors
 
-        # Tight bounds for stability
-        multiplier = max(0.7, min(multiplier, 1.4))
+        # Reasonable bounds for competitiveness
+        multiplier = max(0.6, min(multiplier, 1.6))
 
         return multiplier, p_component, i_component, d_component
 
@@ -122,29 +122,12 @@ class CoolPidV2BiddingStrategy(BaseBiddingStrategy):
         # Apply conservative bounds
         self.alpha = np.clip(self.alpha, self.min_alpha, self.max_alpha)
 
-        # Value-based bid calculation
-        # Scale by pValue magnitude to avoid overpaying for low-value impressions
-        if len(pValues) > 0 and pValues.mean() > 0:
-            value_scaling = np.minimum(1.0, pValues / pValues.max())  # Normalize to [0,1]
-            base_bids = self.alpha * pValues * value_scaling  # Favor higher-value impressions
-        else:
-            base_bids = self.alpha * pValues
-
-        # Conservative budget management
-        remaining_steps = max(1, self.total_ticks - timeStepIndex)
-        opportunities_per_step = len(pValues) if len(pValues) > 0 else 1
-        max_total_bid_per_step = self.remaining_budget / remaining_steps * 0.8  # Use only 80% per step
-        max_bid_per_opportunity = max_total_bid_per_step / opportunities_per_step
-
-        # Apply per-bid cap
-        bids = np.minimum(base_bids, max_bid_per_opportunity)
-
-        # Apply CPA-based constraint
-        # Don't bid more than target CPA for any single impression
-        cpa_constrained_bids = np.minimum(bids, self.cpa * pValues)
+                # Fixed bidding approach - like successful IQL/BC strategies
+        # Use direct alpha * pValues without restrictive budget caps
+        base_bids = self.alpha * pValues
 
         # Ensure non-negative bids
-        final_bids = np.maximum(cpa_constrained_bids, 0)
+        final_bids = np.maximum(base_bids, 0)
 
         return final_bids
 
